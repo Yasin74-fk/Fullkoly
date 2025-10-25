@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fullkoly.com - Your Online Marketplace</title>
+  <style>
+    /* ---------- RESET ---------- */
+    *{margin:0;padding:0;box-sizing:border-box;font-family:Arial, sans-serif;}
+    body{background:#f8f8f8;color:#333;}
+    a{text-decoration:none;color:inherit;}
+    header{background:#ff6600;color:#fff;padding:15px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;}
+    header h1{font-size:1.5rem;}
+    nav a{margin:0 10px;font-weight:bold;}
+    nav a:hover{text-decoration:underline;}
+
+    /* ---------- MAIN ---------- */
+    .container{max-width:1200px;margin:20px auto;padding:0 15px;}
+    .banner{background:#fff;padding:40px;text-align:center;border-radius:10px;box-shadow:0 0 8px rgba(0,0,0,0.1);}
+    .banner h2{color:#ff6600;margin-bottom:10px;}
+    .filters{display:flex;gap:10px;margin:20px 0;flex-wrap:wrap;}
+    input,select,button{padding:8px;border:1px solid #ccc;border-radius:5px;}
+    button{cursor:pointer;background:#ff6600;color:white;font-weight:bold;}
+    button:hover{opacity:0.9;}
+    .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:15px;}
+    .product{background:#fff;border-radius:10px;padding:10px;box-shadow:0 0 5px rgba(0,0,0,0.1);transition:0.3s;}
+    .product:hover{transform:translateY(-3px);}
+    .product img{width:100%;height:150px;object-fit:cover;border-radius:10px;}
+    .product h3{margin:10px 0;font-size:1.1rem;}
+    .product p{font-size:0.9rem;color:#666;}
+    .cart-panel{position:fixed;right:0;top:0;width:320px;height:100vh;background:white;box-shadow:-3px 0 6px rgba(0,0,0,0.2);padding:15px;overflow-y:auto;}
+    .cart-item{display:flex;align-items:center;justify-content:space-between;margin:10px 0;}
+    .cart-item span{font-size:0.9rem;}
+    .footer{background:#222;color:#ccc;text-align:center;padding:20px;margin-top:40px;font-size:0.9rem;}
+    .footer a{color:#ff6600;}
+
+    /* Vendor Modal */
+    #modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;}
+    .modal-content{background:white;padding:20px;border-radius:10px;max-width:400px;width:90%;}
+    .vendorProd{display:flex;align-items:center;justify-content:space-between;margin-top:10px;background:#fafafa;padding:5px 10px;border-radius:5px;}
+    .vendorProd img{width:50px;height:50px;object-fit:cover;border-radius:5px;}
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Fullkoly.com</h1>
+    <nav>
+      <a href="#">Home</a>
+      <a href="#" id="vendorDashboardBtn">Vendor</a>
+      <a href="#" id="cartBtn">Cart 🛒</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div class="banner">
+      <h2>Welcome to Fullkoly Marketplace</h2>
+      <p>Buy & sell any product online. Join as a vendor and earn commissions!</p>
+    </div>
+
+    <div class="filters">
+      <input type="text" id="search" placeholder="Search products...">
+      <select id="filterVendor"><option value="">All Vendors</option></select>
+      <input type="number" id="filterMaxPrice" placeholder="Max Price">
+      <button id="applyFilters">Filter</button>
+      <button id="clearFilters">Clear</button>
+    </div>
+
+    <div class="product-grid" id="productGrid"></div>
+  </div>
+
+  <div class="cart-panel" id="cartPanel" style="display:none;">
+    <h3>My Cart</h3>
+    <div id="cartList"></div>
+    <h4 id="cartTotal">Total: ৳0</h4>
+    <button id="checkoutBtn">Checkout</button>
+  </div>
+
+  <div id="modal">
+    <div class="modal-content" id="modalContent"></div>
+  </div>
+
+  <div class="footer">
+    © 2025 Fullkoly.com — Developed by You 💻 | <a href="#">Terms</a> | <a href="#">Contact</a>
+  </div>
+
+  <script>
+    // --- Local Data Setup ---
+    const DB = {
+      get: (key)=>JSON.parse(localStorage.getItem(key)||'[]'),
+      set: (key,val)=>localStorage.setItem(key,JSON.stringify(val))
+    };
+    let products = DB.get('products');
+    let vendors = DB.get('vendors');
+    let cart = DB.get('cart');
+    const COMMISSION_RATE = 0.1;
+
+    const productGrid = document.getElementById('productGrid');
+    const cartPanel = document.getElementById('cartPanel');
+    const cartList = document.getElementById('cartList');
+    const cartTotal = document.getElementById('cartTotal');
+    const vendorDashboardBtn = document.getElementById('vendorDashboardBtn');
+    const modal = document.getElementById('modal');
+    const modalContent = document.getElementById('modalContent');
+    const filterVendor = document.getElementById('filterVendor');
+
+    // --- Render Products ---
+    function renderProducts(list){
+      productGrid.innerHTML = list.map(p=>`
+        <div class="product">
+          <img src="${p.image}" alt="${p.title}">
+          <h3>${p.title}</h3>
+          <p>৳${p.price.toLocaleString()} | Seller: ${p.vendorName}</p>
+          <button onclick="addToCart('${p.id}')">Add to Cart</button>
+        </div>
+      `).join('') || '<p>No products found</p>';
+    }
+
+    // --- Render Vendors in Filter ---
+    function renderVendorFilter(){
+      filterVendor.innerHTML = '<option value="">All Vendors</option>' + 
+        vendors.map(v=>`<option value="${v.email}">${v.name}</option>`).join('');
+    }
+
+    // --- Add to Cart ---
+    function addToCart(id){
+      const prod = products.find(p=>p.id===id);
+      const ex = cart.find(c=>c.id===id);
+      if(ex) ex.qty++;
+      else cart.push({...prod, qty:1});
+      DB.set('cart',cart);
+      renderCart();
+      alert('Added to cart!');
+    }
+
+    // --- Render Cart ---
+    function renderCart(){
+      if(cart.length===0){cartList.innerHTML='<p>Cart is empty</p>';cartTotal.textContent='Total: ৳0';return;}
+      cartList.innerHTML = cart.map((c,i)=>`
+        <div class="cart-item">
+          <span>${c.title} x ${c.qty}</span>
+          <span>৳${(c.price*c.qty).toLocaleString()}</span>
+          <button onclick="removeCart(${i})">❌</button>
+        </div>
+      `).join('');
+      let total = cart.reduce((s,c)=>s+(c.price*c.qty),0);
+      cartTotal.textContent = 'Total: ৳'+total.toLocaleString();
+    }
+
+    function removeCart(i){
+      cart.splice(i,1);
+      DB.set('cart',cart);
+      renderCart();
+    }
+
+    // --- Filters ---
+    document.getElementById('applyFilters').onclick = ()=>{
+      const s = document.getElementById('search').value.toLowerCase();
+      const v = filterVendor.value;
+      const max = parseFloat(document.getElementById('filterMaxPrice').value)||Infinity;
+      const filtered = products.filter(p=>
+        (!s||p.title.toLowerCase().includes(s)) &&
+        (!v||p.vendorEmail===v) &&
+        (p.price<=max)
+      );
+      renderProducts(filtered);
+    };
+    document.getElementById('clearFilters').onclick = ()=>{document.getElementById('search').value='';filterVendor.value='';document.getElementById('filterMaxPrice').value='';renderProducts(products);};
+
+    // --- Vendor Dashboard ---
+    vendorDashboardBtn.onclick = ()=>{
+      modal.style.display='flex';
+      modalContent.innerHTML=`
+        <h3>Vendor Dashboard</h3>
+        <input type="text" id="vendorName" placeholder="Vendor Name"><br><br>
+        <input type="email" id="vendorEmail" placeholder="Vendor Email"><br><br>
+        <button id="registerVendor">Register / Login</button>
+      `;
+      document.getElementById('registerVendor').onclick = ()=>{
+        const name = document.getElementById('vendorName').value.trim();
+        const email = document.getElementById('vendorEmail').value.trim();
+        if(!name||!email) return alert('Fill all fields');
+        let v = vendors.find(v=>v.email===email);
+        if(!v){v={name,email,id:Date.now()+''};vendors.push(v);DB.set('vendors',vendors);}
+        openVendorPanel(v);
+      };
+    };
+
+    function openVendorPanel(vendor){
+      modalContent.innerHTML=`
+        <h3>Welcome, ${vendor.name}</h3>
+        <input type="text" id="prodTitle" placeholder="Product Title"><br><br>
+        <input type="number" id="prodPrice" placeholder="Price"><br><br>
+        <input type="text" id="prodImage" placeholder="Image URL"><br><br>
+        <button id="addProd">Add Product</button>
+        <h4>Your Products</h4>
+        <div id="vendorProducts"></div>
+      `;
+      document.getElementById('addProd').onclick=()=>{
+        const title=document.getElementById('prodTitle').value.trim();
+        const price=parseFloat(document.getElementById('prodPrice').value);
+        const image=document.getElementById('prodImage').value.trim()||'https://via.placeholder.com/150';
+        if(!title||!price) return alert('Fill all product info');
+        const prod={id:Date.now()+'',title,price,image,vendorEmail:vendor.email,vendorName:vendor.name,vendorId:vendor.id};
+        products.push(prod);DB.set('products',products);
+        renderVendorProducts(vendor);
+        renderProducts(products);
+        renderVendorFilter();
+      };
+      renderVendorProducts(vendor);
+    }
+
+    function renderVendorProducts(vendor){
+      const div=document.getElementById('vendorProducts');
+      const list=products.filter(p=>p.vendorId===vendor.id);
+      if(list.length===0){div.innerHTML='<p>No products yet</p>';return;}
+      div.innerHTML=list.map(p=>`
+        <div class="vendorProd">
+          <img src="${p.image}">
+          <div><strong>${p.title}</strong><br>৳${p.price}</div>
+          <button onclick="deleteProduct('${p.id}')">❌</button>
+        </div>
+      `).join('');
+    }
+
+    function deleteProduct(id){
+      if(confirm('Delete product?')){
+        products=products.filter(p=>p.id!==id);
+        DB.set('products',products);
+        renderProducts(products);
+        alert('Deleted!');
+      }
+    }
+
+    document.getElementById('cartBtn').onclick = ()=>{cartPanel.style.display = cartPanel.style.display==='none'?'block':'none';renderCart();};
+    window.onclick = e=>{if(e.target===modal) modal.style.display='none';};
+
+    renderVendorFilter();
+    renderProducts(products);
+    renderCart();
+  </script>
+</body>
+</html>
